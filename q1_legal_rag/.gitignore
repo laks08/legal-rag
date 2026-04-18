@@ -1,0 +1,16 @@
+chroma_db/
+# Keep empty dirs in git via .gitkeep; ignore user PDFs / model weights
+data/*
+!data/.gitkeep
+models/legal-embedder/*
+!models/legal-embedder/.gitkeep
+.env
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/

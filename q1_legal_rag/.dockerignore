@@ -1,0 +1,13 @@
+# Keep image small; mount these at runtime (see README Docker section)
+chroma_db/
+data/
+models/legal-embedder/
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.git/
+.gitignore
+.pytest_cache/
+.mypy_cache/
