@@ -61,17 +61,41 @@ Question answering over US federal securities law PDFs using retrieval, LLM grad
 4. `export OLLAMA_API_KEY=...` or use `.env` (see `.env.example`; `config.py` loads `.env`)
 5. `python ingest.py` then `python main.py`
 
-### Docker (`Dockerfile`)
+### Docker from scratch
 
-The image is **Python 3.11**, installs Docling system deps + `requirements.txt`, sets `WORKDIR /app`, and defaults to `python main.py`. You still need **`OLLAMA_API_KEY`** at runtime. PDFs, the embedding model, and Chroma are **not** baked into a typical build — mount host folders so ingest and queries read/write real data.
+**What Docker is doing here:** the `Dockerfile` only installs Python deps and copies **application code**. It does **not** download your PDFs, embedding weights, or Chroma database. Those stay on your machine; at **run time** you **mount** them into the container at `/app/...` so `ingest.py` and `main.py` see the same paths as in `config.py`.
 
-**1. Build** (from `q1_legal_rag/`, where `Dockerfile` lives):
+**Requirements:** [Docker](https://docs.docker.com/get-docker/) installed. **`OLLAMA_API_KEY`** is required for **`main.py`** (LLM calls). **`ingest.py`** does not use the Ollama API — you can omit `-e OLLAMA_API_KEY` on the ingest `docker run` if you want; it is harmless to include.
+
+**Step 1 — Get the code and `cd` into the app folder**
+
+Everything below assumes your shell’s current directory is **`q1_legal_rag/`** (the folder that contains `Dockerfile`, `main.py`, `ingest.py`). If you clone this repo:
+
+```bash
+git clone https://github.com/laks08/legal-rag.git
+cd legal-rag/q1_legal_rag
+```
+
+If `docker build` / `docker run` fail with “can’t find Dockerfile”, you are in the wrong directory — you must be **inside** `q1_legal_rag/`, not the repo root.
+
+**Step 2 — Put your data and model on the host (before any `docker run`)**
+
+| What | Where on your machine (relative to `q1_legal_rag/`) |
+|------|-----------------------------------------------------|
+| Legal PDFs | `data/*.pdf` |
+| Embedding model (full HF-style folder: `config.json`, weights, tokenizer files) | `models/legal-embedder/` |
+
+Create empty dirs if needed. Without a valid model under `models/legal-embedder/`, ingestion will fail.
+
+**Step 3 — Build the image (once, or after changing `Dockerfile` / deps)**
 
 ```bash
 docker build -t legal-rag .
 ```
 
-**2. Ingest** (PDFs + embedder on the host; Chroma written to a host folder so it persists):
+**Step 4 — Build the vector index (ingest)**
+
+This reads PDFs from `data/`, uses `models/legal-embedder/`, and writes **`chroma_db/`** next to your other files (persisted on disk).
 
 ```bash
 docker run --rm -it \
@@ -82,9 +106,11 @@ docker run --rm -it \
   legal-rag python ingest.py
 ```
 
-If `chroma_db` already exists, `ingest.py` exits without re-indexing — delete the host `chroma_db/` first if you need a full rebuild.
+If `chroma_db/` **already exists**, `ingest.py` skips work — delete that folder on the host if you need a full re-index.
 
-**3. CLI** (same mounts so the embedder and index are visible; interactive TTY required):
+**Step 5 — Run the interactive Q&A**
+
+Needs the same embedder + Chroma; **`OLLAMA_API_KEY`** is required for the LLM tools.
 
 ```bash
 docker run --rm -it \
@@ -94,12 +120,11 @@ docker run --rm -it \
   legal-rag python main.py
 ```
 
-The image `CMD` is `main.py`, so you can omit `python main.py` and run `docker run ... legal-rag` with the same `-e` and `-v` flags as above.
+(`-it` keeps stdin open for the `>` prompt.) The image default command is also `main.py`, so this is equivalent: `docker run --rm -it ... legal-rag` (same mounts and `-e`).
 
-**Notes**
+**Why `$(pwd)`:** the `-v host:container` paths are resolved from **your current directory**. If you are not in `q1_legal_rag`, use absolute paths, e.g. `-v /Users/you/legal-rag/q1_legal_rag/data:/app/data`.
 
-- Paths inside the container are under **`/app`** (`data`, `models/legal-embedder`, `chroma_db` match `config.py`).
-- Without `-v`, the container only sees what was `COPY`’d at **build** time; for normal use, always mount `data`, `models/legal-embedder`, and `chroma_db` as shown.
+**Inside the container**, the app root is **`/app`** — that matches `WORKDIR` in the `Dockerfile` and `BASE_DIR` in `config.py`.
 
 ---
 
